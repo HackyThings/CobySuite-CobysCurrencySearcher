@@ -30,7 +30,8 @@ CobysCurrencySearcher.VERSION = VERSION
 -- Slash commands
 --
 -- Registered through CobySuite.Slash, which generates help and version, with
--- the suite's standard commands (settings, guide, changelog, addons, debug, test).
+-- the suite's standard commands (settings, guide, changelog, addons, debug,
+-- reset windows, test and perf).
 -- The addon has no main window, so there is no show command and a bare /ccs
 -- opens settings (the suite's standard). Anything that is not a command is a search query
 -- (fallback). Everything else loads after Core.lua, so each command

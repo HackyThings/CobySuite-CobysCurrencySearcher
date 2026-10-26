@@ -15,6 +15,20 @@ CobysCurrencySearcher.Data = CobysCurrencySearcher.Data or {}
 
 CobysCurrencySearcher.Data.Changelog = {
   {
+    version = "1.0.9",
+    title = "Safer Unused and small fixes",
+    date = "2026-10-25",
+    changed = {
+      "Your addons: {/ccs addons} now lists Coby's Coinrot, A to Z, with new pictures",
+      "Settings: open them with {/ccs settings} (no Options > AddOns page)",
+      "Smaller wording improvements",
+    },
+    fixed = {
+      "Unused from a search: no longer risks blocking transfers",
+      "Several smaller bug fixes",
+    },
+  },
+  {
     version = "1.0.8",
     title = "Patch 12.1.5",
     date = "2026-10-13",

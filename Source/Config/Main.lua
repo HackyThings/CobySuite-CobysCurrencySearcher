@@ -66,8 +66,9 @@ Config.HadSavedData  = base.HadSavedData   -- settings were saved before this lo
 function Config.InitializeData()
   base.InitializeData()
 
-  -- Anything but a table in the window state or the favorites is a damaged
-  -- file: ensureTables started it over
+  -- ensureTables has already started a damaged window state or favorites
+  -- table over; saved_filters is a table with no validate rule, so a
+  -- damaged one is replaced here
   if type(COBYS_CURRENCY_SEARCHER_CONFIG.saved_filters) ~= "table" then
     COBYS_CURRENCY_SEARCHER_CONFIG.saved_filters = {}
   end

@@ -31,7 +31,7 @@ Guide.SECTIONS = {
         T.Bullets({
           "Open the character window and pick the Currency tab. The search box sits at the top, with a funnel and a gear beside it.",
           "Type a few letters to find matching currencies. Results keep their headers unless you choose " .. Block("Flat list") .. " in settings.",
-          "Currencies inside collapsed headers are found too. Your headers stay exactly as you left them.",
+          "Currencies inside collapsed headers are found too. Searching leaves your headers as they were; after a Transfer, the other groups stay collapsed until you close the tab.",
           "Type a header's name, such as Midnight, to find currencies under it. Active filters still apply.",
           "While typing, press " .. Key("Escape") .. " to clear the search text, or click the clear button inside the search box. Filters stay on.",
         }),

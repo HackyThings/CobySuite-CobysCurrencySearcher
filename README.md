@@ -14,7 +14,7 @@ Blizzard's tab has no search, and collapsed headers hide their currencies comple
 
 1. **Open the Currency tab.** A search box, a funnel and a settings gear sit beside Blizzard's filter dropdown.
 2. **Type.** Only the matching currencies show, under their headers, with no gaps. (The Flat list setting drops the headers and puts each currency's group after its name.)
-3. **Collapsed headers are searched too.** Your headers are never changed.
+3. **Collapsed headers are searched too.** Searching never changes your headers. After a Transfer, the other groups stay collapsed until you close the tab.
 4. **Type a header's name** ("Midnight", "Dungeon and Raid") to see everything under it. Filters you have on still apply.
 5. **Filter.** The funnel offers Favorites, Transferable, Owned, Capped (at their maximum or an earning limit, weekly included), Weekly (has a weekly limit) and On backpack, with or without search text. Filters combine: Owned plus Transferable shows the transferable currencies this character holds. A red x on the funnel means a filter is on; click it to clear.
 6. **Star favorites.** Click the star at the start of any row, in Blizzard's list or in results. Stars are shared by all your characters and never reorder anything. Tick Favorites in the funnel to see only starred currencies. A setting shows stars on search results only, or only under the mouse.
@@ -24,7 +24,7 @@ Also handled:
 
 - **Nested sub-headers** inside collapsed headers are found, and same-named sub-headers under different parents are kept apart.
 - **Collapsing a header in the results** hides rows in the results only; your real headers are untouched.
-- **Clicking a result** opens its options in place: Unused, Show on Backpack and Transfer. Transfer opens the transfer menu for that currency beside the window and your search comes back. If it can't (the currency can't be transferred now, or sits too far down the list; chat says where), the game's list stays up so you can finish there, and your search and filters are cleared.
+- **Clicking a result** opens its options in place: Unused, Show on Backpack and Transfer. Transfer opens the transfer menu for that currency beside the window and your search comes back. If it can't (the currency can't be transferred now, or it sits too far down the list, when chat says where to scroll), the game's list stays up so you can finish there, and your search and filters are cleared.
 - **Row actions.** Tooltips, Shift-click to link and the backpack's modified click work as on Blizzard's rows.
 - **Account data still loading?** The results fill in as soon as it arrives.
 - **Logged in during combat?** The search box appears when combat ends.
@@ -64,7 +64,7 @@ Also handled:
 
 ## Settings
 
-Open with `/ccs settings`, the gear beside the funnel, the addon list on the minimap, or Options > AddOns. Changes wait for Apply; Undo Edits or closing the window throws them away. Defaults fills in the defaults for you to Apply. Drag the bottom-right corner to resize.
+Open with `/ccs settings`, the gear beside the funnel, or the addon list on the minimap. Changes wait for Apply; Undo Edits or closing the window throws them away. Defaults fills in the defaults for you to Apply. Drag the bottom-right corner to resize.
 
 - **Results:** Grouped (default) or Flat list; search names only (default), or descriptions too.
 - **Updates:** a chat line when someone in your guild or group has a newer version (on by default; "Tell me when a newer version is out" turns it off).
@@ -97,9 +97,9 @@ Open with `/ccs settings`, the gear beside the funnel, the addon list on the min
 
 - Opening the transfer menu for you only works out of combat. In combat, Transfer clears your search text and filters; click the currency in the game's list yourself.
 
-**A transfer was blocked after I marked a currency Unused from a search.**
+**A transfer was blocked after I marked a currency Unused from a search during combat.**
 
-- Marking a currency Unused makes the addon refresh Blizzard's list once, and a transfer started from that refreshed list can be blocked. Reopen the character window, or transfer from a search result.
+- Out of combat, Unused lets the game refresh its own list, as Show on Backpack does. In combat it can't, so the addon refreshes the list itself when you clear the search, and a transfer after that can be blocked. Type `/reload`, then transfer.
 
 **`/ccs <text>` says the search box is unavailable, or the tab could not be opened.**
 

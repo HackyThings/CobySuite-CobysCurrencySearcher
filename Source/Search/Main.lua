@@ -14,8 +14,9 @@
 --     ADDON_ACTION_FORBIDDEN. Only Blizzard's own rebuild of its own list,
 --     from a user action such as opening the tab or clicking a header, gives
 --     clean rows. So Blizzard's list is never touched: no data-provider swap,
---     no Update() calls (one exception, after an Unused change: see
---     ApplySearchState), no scrolling, no writes to TokenFrame fields.
+--     no Update() calls (one fallback, after an Unused change the tab
+--     switch could not rebuild: see ApplySearchState), no scrolling, no
+--     writes to TokenFrame fields.
 --   * While a search is active, Blizzard's ScrollBox and ScrollBar are faded
 --     to alpha 0 (a C-side property, no scripts run) and our results ScrollBox
 --     and ScrollBar are shown in the same place, built from the same Blizzard
@@ -51,13 +52,14 @@
 --     TokenEntryMixin:Initialize, kept in our own table; a Blizzard row is
 --     only read, never written to (see "Favorite star").
 --   * Clicking a result opens our own options popup (a replica of
---     TokenFramePopup) and the results stay. Unused works from it directly
---     (an unprotected call). Show on Backpack, from the popup or from the
---     modified click on a result, sets the currency and then runs a secure
---     macro that flips the character window away and back, so Blizzard
---     rebuilds its own list with the new state while the search stays; see
---     "Secure backpack hand-off" below (in combat, the check on Blizzard's
---     row is mirrored instead). Its Transfer button is the other action
+--     TokenFramePopup) and the results stay. Unused (from the popup) and
+--     Show on Backpack (from the popup or the modified click on a result)
+--     change the currency, an unprotected call, and then run a secure macro
+--     that flips the character window away and back, so Blizzard rebuilds
+--     its own list with the new state while the search stays; see "Secure
+--     backpack hand-off" below (in combat, the check on Blizzard's row is
+--     mirrored instead, and after Unused the next search clear rebuilds the
+--     list from addon code). Its Transfer button is the other action
 --     that has to reach Blizzard's own UI: it stashes the search, runs a
 --     secure macro that flips the character window away and back (a clean
 --     rebuild), /clicks the target's row through a delegate and then
@@ -174,14 +176,15 @@ local POPUP_HEIGHT_FULL = 135
 -- margin.
 local TRANSFER_MACRO = "/click CharacterFrameTab1\n/click CharacterFrameTab3\n/click CobysCurrencySearcherClickStep\n/click CobysCurrencySearcherTransferStep"
 
--- Show on Backpack through the same tab switch, so Blizzard rebuilds its
--- list with the new watch state (see "Secure backpack hand-off").
+-- Show on Backpack and Unused through the same tab switch, so Blizzard
+-- rebuilds its list with the new state (see "Secure backpack hand-off").
 --
 -- SECURE_BACKPACK_HANDOFF is the single switch for it. Set it to false and
 -- every Show on Backpack toggle goes back to the mirrored check on
--- Blizzard's row (the path combat uses): no clicker is built over the
--- popup's checkbox or over the results, and a modified click on a result
--- is handled by OnEntryClick as before.
+-- Blizzard's row and every Unused change to the rebuild on the next search
+-- clear (the paths combat uses): no clicker is built over the popup's
+-- checkboxes or over the results, and a modified click on a result is
+-- handled by OnEntryClick as before.
 local SECURE_BACKPACK_HANDOFF = true
 local BACKPACK_MACRO = "/click CharacterFrameTab1\n/click CharacterFrameTab3"
 
@@ -266,7 +269,8 @@ end
 --
 -- Expands every collapsed header, copies every row, then collapses those
 -- headers again. Synchronous, so Blizzard's hidden list never sees a state
--- that differs from the game's.
+-- that differs from the game's. The list calls go through seams (ListSize,
+-- ListInfo, ExpandList), so the Search suite can walk a fake list.
 -------------------------------------------------------------------------------
 -- Returns { indices = {...}, keys = { [path] = true } } for the headers it
 -- expanded. Indices are positions in the fully expanded list; keys let a
@@ -278,12 +282,12 @@ local function ExpandAllHeaders()
   -- Re-read the size every iteration: expanding inserts the header's
   -- children right after it, and the loop then visits those rows too, so
   -- nested collapsed sub-headers are handled by the same pass.
-  while i <= C_CurrencyInfo.GetCurrencyListSize() do
-    local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+  while i <= seams.ListSize() do
+    local info = seams.ListInfo(i)
     if info and info.isHeader then
       local key = HeaderKey(stack, info)
       if not info.isHeaderExpanded then
-        C_CurrencyInfo.ExpandCurrencyList(i, true)
+        seams.ExpandList(i, true)
         expanded.indices[#expanded.indices + 1] = i
         expanded.keys[key] = true
       end
@@ -299,7 +303,7 @@ end
 local function CollapseAgain(expanded)
   local indices = expanded.indices
   for n = #indices, 1, -1 do
-    C_CurrencyInfo.ExpandCurrencyList(indices[n], false)
+    seams.ExpandList(indices[n], false)
   end
 end
 
@@ -309,8 +313,8 @@ end
 local function CollapseByKey(expanded)
   local targets = {}
   local stack = {}
-  for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
-    local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+  for i = 1, seams.ListSize() do
+    local info = seams.ListInfo(i)
     if info and info.isHeader then
       local key = HeaderKey(stack, info)
       if info.isHeaderExpanded and expanded.keys[key] then
@@ -319,7 +323,7 @@ local function CollapseByKey(expanded)
     end
   end
   for n = #targets, 1, -1 do
-    C_CurrencyInfo.ExpandCurrencyList(targets[n], false)
+    seams.ExpandList(targets[n], false)
   end
 end
 
@@ -355,8 +359,8 @@ function Search.SnapshotCurrencyList()
   lastCollapsedKeys = expanded.keys
   local rows = {}
   local stack = {}
-  for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
-    local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+  for i = 1, seams.ListSize() do
+    local info = seams.ListInfo(i)
     if info then
       rows[#rows + 1] = CopyRow(info, i, stack)
     end
@@ -371,8 +375,8 @@ end
 local function WithExpandedIndex(currencyID, fn)
   local expanded = ExpandAllHeaders()
   local found = false
-  for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
-    local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+  for i = 1, seams.ListSize() do
+    local info = seams.ListInfo(i)
     if info and not info.isHeader and info.currencyID == currencyID then
       fn(i)
       found = true
@@ -389,8 +393,8 @@ local function CollapseAllExcept(ancestorKeys)
   ExpandAllHeaders()
   local targets = {}
   local stack = {}
-  for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
-    local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+  for i = 1, seams.ListSize() do
+    local info = seams.ListInfo(i)
     if info and info.isHeader then
       local key = HeaderKey(stack, info)
       if not ancestorKeys[key] then
@@ -399,7 +403,7 @@ local function CollapseAllExcept(ancestorKeys)
     end
   end
   for n = #targets, 1, -1 do
-    C_CurrencyInfo.ExpandCurrencyList(targets[n], false)
+    seams.ExpandList(targets[n], false)
   end
 end
 
@@ -567,7 +571,8 @@ local function SetEmptyLabelShown(shown, text)
   end
 end
 
-local RefreshPopup   -- forward declaration
+local RefreshPopup       -- forward declaration
+local ApplySearchState   -- defined under "Query lifecycle"
 
 local function FindResult(currencyID)
   if not lastResults then return nil end
@@ -597,7 +602,7 @@ local function Refresh()
   local results, kept = Search.BuildResults(rows, query, Setting(Config.Options.MATCH_DESCRIPTIONS))
   lastResults = results
   resultsBox:SetDataProvider(CreateDataProvider(results), ScrollBoxConstants.RetainScrollPosition)
-  if kept == 0 and filters.favorites and Favorites.Count() == 0 then
+  if kept == 0 and filters.favorites and Favorites ~= nil and Favorites.Count() == 0 then
     SetEmptyLabelShown(true, EMPTY_NO_FAVORITES)
   else
     SetEmptyLabelShown(kept == 0, EMPTY_NO_MATCH)
@@ -649,7 +654,7 @@ local function ShowEntryTooltip(self)
 end
 
 local ShowPopupFor, TogglePopupFor, SetWatched   -- forward declarations
-local UpdateWatchClicker                         -- defined under "Secure backpack hand-off"
+local UpdateWatchClicker, PlayCheckSound         -- defined under "Secure backpack hand-off"
 
 -- Selection highlight on every result row, without a new snapshot.
 local function RefreshRowHighlights()
@@ -752,7 +757,7 @@ local function CreateStar(button)
     end,
     onToggle = function(on)
       local data = button.elementData
-      if not data then return end
+      if not data or not Favorites then return end
       Favorites.Set(data.currencyID, on)   -- FavoritesChanged refreshes (Search:ReceiveEvent)
     end,
   })
@@ -856,6 +861,7 @@ end
 
 local OnTransferPreClick, OnTransferPostClick   -- defined under "Secure transfer hand-off"
 local OnBackpackPreClick, OnBackpackPostClick   -- defined under "Secure backpack hand-off"
+local OnInactivePreClick, OnInactivePostClick
 local OnWatchPreClick, OnWatchPostClick
 local IsBackpackDetour
 
@@ -1085,9 +1091,9 @@ end
 -------------------------------------------------------------------------------
 -- Options popup (replica of TokenFramePopup)
 --
--- Unused works from here directly. Show on Backpack sets the currency here
--- and then lets Blizzard rebuild its list through the secure tab switch
--- (see "Secure backpack hand-off"). Transfer cannot start here: its button
+-- Unused and Show on Backpack change the currency here and then let
+-- Blizzard rebuild its list through the secure tab switch (see "Secure
+-- backpack hand-off"). Transfer cannot start here: its button
 -- runs the secure hand-off to Blizzard's clean list, the only place a
 -- transfer can start (see the file header and "Secure transfer hand-off").
 -------------------------------------------------------------------------------
@@ -1196,17 +1202,25 @@ local function NumWatchedTokens(maxWatched)
   return n
 end
 
--- Test seams (Search._test.seams): the calls the Show on Backpack paths,
--- the transfer delegates and /ccs (Search.OpenAndSearch) make into the game
--- or Blizzard's frames, read at call time so the SearchSuite can stand in
--- for them (Tests.Override) without changing a real currency, showing an
--- error or running the macro's effects. Production code always goes
--- through them. Not covered: the watch clicker's chat-link branch
--- (HandleModifiedItemClick) and the row click it hands to OnEntryClick,
--- which call the game directly, so the suite keeps out of those branches.
+-- Test seams (Search._test.seams): the calls the list walkers, the Unused
+-- and Show on Backpack paths, the transfer hand-off and /ccs
+-- (Search.OpenAndSearch) make into the game or Blizzard's frames, read at
+-- call time so the SearchSuite can stand in for them (Tests.Override)
+-- without changing a real currency, showing an error or running the
+-- macro's effects. Production code always goes through them. Not covered:
+-- the watch clicker's chat-link branch (HandleModifiedItemClick) and the
+-- row click it hands to OnEntryClick, which call the game directly, so the
+-- suite keeps out of those branches.
 seams = {
+  -- The currency list (see "Snapshot of the currency list"). The
+  -- C_CurrencyInfo table itself is never replaced: it is Blizzard's.
+  ListSize = function() return C_CurrencyInfo.GetCurrencyListSize() end,
+  ListInfo = function(index) return C_CurrencyInfo.GetCurrencyListInfo(index) end,
+  ExpandList = function(index, expand) C_CurrencyInfo.ExpandCurrencyList(index, expand) end,
+  SetUnusedAt = function(index, unused) C_CurrencyInfo.SetCurrencyUnused(index, unused) end,
   InCombat = function() return InCombatLockdown() end,
   IsModifiedClick = function(action) return IsModifiedClick(action) end,
+  ModifiedKeyDown = function() return IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown() end,
   -- maxWatched, numWatched
   WatchCapacity = function()
     local maxWatched = MaxWatchedTokens()
@@ -1219,6 +1233,29 @@ seams = {
   ShowOverlay = function() ShowOverlay() end,
   ArmClickStep = function(row) if clickStep then clickStep:SetAttribute("clickbutton", row) end end,
   ArmTransferStep = function(button) if transferStep then transferStep:SetAttribute("clickbutton", button) end end,
+  -- The transfer hand-off: Blizzard's selection and transfer menu (read
+  -- only), and the search it stashes and puts back
+  SelectedCurrencyIs = function(currencyID)
+    if not TokenFrame.selectedID then return false end
+    local info = C_CurrencyInfo.GetCurrencyListInfo(TokenFrame.selectedID)
+    return info ~= nil and info.currencyID == currencyID
+  end,
+  TransferMenuOpenFor = function(currencyID)
+    return CurrencyTransferMenu ~= nil and CurrencyTransferMenu:IsShown()
+      and CurrencyTransferMenu:GetCurrencyID() == currencyID
+  end,
+  ApplySearchState = function() ApplySearchState() end,
+  RefreshFilterUI = function() RefreshFilterUI() end,
+  SearchText = function() return searchBox and searchBox:GetText() or "" end,
+  PutSearchText = function(text) if searchBox then searchBox:SetText(text) end end,
+  ClearSearchText = function() if searchBox then SearchBoxTemplate_ClearText(searchBox) end end,
+  ResultsScroll = function() return resultsBox and resultsBox:GetScrollPercentage() or 0 end,
+  SetResultsScroll = function(percent)
+    if resultsBox then resultsBox:SetScrollPercentage(percent, ScrollBoxConstants.NoScrollInterpolation) end
+  end,
+  -- The search box's options (focus on open, the search delay)
+  FocusSearchBox = function() if searchBox then searchBox:SetFocus() end end,
+  SetSearchDelay = function(seconds) if searchBox then searchBox:SetSearchDelay(seconds) end end,
   -- /ccs (Search.OpenAndSearch): the character window and its Currency tab
   CharacterPanelDisabled = function()
     local ok, on = pcall(function() return C_GameRules.IsGameRuleActive(Enum.GameRule.CharacterPanelDisabled) end)
@@ -1248,6 +1285,7 @@ SetWatched = function(data, watched)
     local maxWatched, numWatched = seams.WatchCapacity()
     if numWatched >= maxWatched then
       seams.ShowError(TOO_MANY_WATCHED_TOKENS:format(maxWatched))
+      Debug.Log("SEARCH", "%s not shown on backpack: %d of %d watched", data.name or "?", numWatched, maxWatched)
       return false
     end
   end
@@ -1269,27 +1307,33 @@ end
 
 -- Unused. Only exists by list index, so it runs against the fully expanded
 -- list. Marking a currency unused moves it into the Unused group, which
--- reorders the game's list underneath Blizzard's hidden rows; that is the one
--- action here that leaves their list stale, so the next search clear rebuilds
--- it (see ApplySearchState). Blizzard's own list goes stale the same way whenever a
--- currency is discovered while the tab is open.
+-- reorders the game's list underneath Blizzard's hidden rows, so their list
+-- is stale until Blizzard rebuilds it. Out of combat the popup's clicker
+-- runs the secure tab switch, and Blizzard rebuilds it at once (see
+-- "Secure backpack hand-off"); in combat, or with the hand-off switched
+-- off, the next search clear rebuilds it from addon code (see
+-- ApplySearchState). Blizzard's own list goes stale the same way whenever a
+-- currency is discovered while the tab is open. Returns whether the
+-- currency was found.
 local function SetUnused(data, unused)
   local applied = WithExpandedIndex(data.currencyID, function(index)
-    C_CurrencyInfo.SetCurrencyUnused(index, unused)
+    seams.SetUnusedAt(index, unused)
   end)
   if applied then
-    blizzardListStale = true
+    blizzardListStale = true   -- until a rebuild (Search.OnTokenFrameUpdated)
     Debug.Log("SEARCH", "%s marked %s", data.name or "?", unused and "unused" or "used")
   else
     Debug.Warn("SEARCH", "Could not find %s in the expanded list to change its unused state", data.name or "?")
   end
+  return applied
 end
 
+-- The checkbox's own click, reached only with the hand-off switched off
 local function OnInactiveClick(checkbox)
   local data = FindResult(selectedCurrencyID)
   if not data then return end
   local unused = checkbox:GetChecked()
-  PlaySound(unused and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+  PlayCheckSound(unused)
   SetUnused(data, unused)
   Refresh()
 end
@@ -1302,7 +1346,7 @@ local function OnBackpackClick(checkbox)
     checkbox:SetChecked(false)
     return
   end
-  PlaySound(watched and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+  PlayCheckSound(watched)
   Refresh()
 end
 
@@ -1413,28 +1457,32 @@ local function BuildPopup()
   clicker:SetScript("OnMouseUp", Forward(transfer, "OnMouseUp"))
   transfer.clicker = clicker
 
-  -- The same kind of clicker over Show on Backpack runs BACKPACK_MACRO (see
-  -- "Secure backpack hand-off"); the checkbox's own OnClick is then only
-  -- reached with the hand-off switched off. The checkbox is ticked by
-  -- PreClick, since the click never reaches it.
-  if SECURE_BACKPACK_HANDOFF then
-    local backpackClicker = CreateFrame("Button", nil, backpack, "InsecureActionButtonTemplate")
-    backpackClicker:SetAllPoints()
-    backpackClicker:SetFrameLevel(backpack:GetFrameLevel() + 5)
-    SetMacroClickerAttributes(backpackClicker, BACKPACK_MACRO, true)
-    backpackClicker:SetScript("PreClick", OnBackpackPreClick)
-    backpackClicker:SetScript("PostClick", OnBackpackPostClick)
-    local enter, leave = Forward(backpack, "OnEnter"), Forward(backpack, "OnLeave")
-    backpackClicker:SetScript("OnEnter", function(self, ...)
-      backpack:LockHighlight()
+  -- The same kind of clicker over Unused and over Show on Backpack runs
+  -- BACKPACK_MACRO (see "Secure backpack hand-off"); each checkbox's own
+  -- OnClick is then only reached with the hand-off switched off. The
+  -- checkbox is ticked by PreClick, since the click never reaches it.
+  local function CoverCheckbox(checkbox, preClick, postClick)
+    local checkClicker = CreateFrame("Button", nil, checkbox, "InsecureActionButtonTemplate")
+    checkClicker:SetAllPoints()
+    checkClicker:SetFrameLevel(checkbox:GetFrameLevel() + 5)
+    SetMacroClickerAttributes(checkClicker, BACKPACK_MACRO, true)
+    checkClicker:SetScript("PreClick", preClick)
+    checkClicker:SetScript("PostClick", postClick)
+    local enter, leave = Forward(checkbox, "OnEnter"), Forward(checkbox, "OnLeave")
+    checkClicker:SetScript("OnEnter", function(self, ...)
+      checkbox:LockHighlight()
       enter(self, ...)
     end)
-    backpackClicker:SetScript("OnLeave", function(self, ...)
-      backpack:UnlockHighlight()
+    checkClicker:SetScript("OnLeave", function(self, ...)
+      checkbox:UnlockHighlight()
       leave(self, ...)
     end)
-    backpackClicker:SetScript("OnMouseDown", Forward(backpack, "OnMouseDown"))
-    backpackClicker:SetScript("OnMouseUp", Forward(backpack, "OnMouseUp"))
+    checkClicker:SetScript("OnMouseDown", Forward(checkbox, "OnMouseDown"))
+    checkClicker:SetScript("OnMouseUp", Forward(checkbox, "OnMouseUp"))
+  end
+  if SECURE_BACKPACK_HANDOFF then
+    CoverCheckbox(inactive, OnInactivePreClick, OnInactivePostClick)
+    CoverCheckbox(backpack, OnBackpackPreClick, OnBackpackPostClick)
   end
 
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
@@ -1443,7 +1491,10 @@ local function BuildPopup()
 
   f:SetScript("OnShow", OnPopupShown)
   f:SetScript("OnHide", OnPopupHidden)
-  f:SetScript("OnEvent", function()
+  f:SetScript("OnEvent", function(_, event, currencyType)
+    -- Structural updates (the snapshot's own expand and collapse) carry no
+    -- currencyType and change nothing the popup shows
+    if event == "CURRENCY_DISPLAY_UPDATE" and currencyType == nil then return end
     local data = FindResult(selectedCurrencyID)
     if data then RefreshTransferButton(data); f:SetHeight(PopupBestHeight()) end
   end)
@@ -1457,7 +1508,7 @@ end
 -- Shows, refreshes or clears the results after the search text or a filter
 -- changed. Idempotent: only a change of IsSearchActive() shows or hides the
 -- overlay.
-local function ApplySearchState()
+ApplySearchState = function()
   if not IsSearchActive() then
     if not overlayActive then return end
     overlayActive = false
@@ -1466,14 +1517,17 @@ local function ApplySearchState()
     HideOverlay()
     Debug.State("SEARCH", "Search cleared")
     if blizzardListStale and TokenFrame:IsShown() then
-      -- The only addon-triggered rebuild of Blizzard's list, and only after
-      -- our popup reordered the game's list (Unused). Rows built here carry
-      -- addon taint until the tab is reopened, which matters only for the
-      -- warband transfer confirm button; a stale list would be worse, since
-      -- its indices would point at the wrong currencies.
+      -- The only addon-triggered rebuild of Blizzard's list: a fallback for
+      -- an Unused change the tab switch could not rebuild (made in combat,
+      -- with the hand-off switched off, or a switch that did not rebuild).
+      -- Rows built here carry addon taint, and Blizzard's later rebuilds
+      -- (a reopened tab, a hand-off's tab switch) may inherit it through
+      -- the list's data provider, so a warband transfer can be refused
+      -- until a /reload. A stale list would be worse: its indices would
+      -- point at the wrong currencies.
       blizzardListStale = false
       TokenFrame:Update()
-      Debug.Warn("SEARCH", "Rebuilt Blizzard's list after an Unused change; reopen the tab before transferring")
+      Debug.Warn("SEARCH", "Rebuilt Blizzard's list after an Unused change; a warband transfer may be blocked until a /reload")
     end
     return
   end
@@ -1597,18 +1651,16 @@ end
 
 -- Blizzard's list has the currency selected (its row was clicked).
 local function SelectedCurrencyIs(currencyID)
-  if not TokenFrame.selectedID then return false end
-  local info = C_CurrencyInfo.GetCurrencyListInfo(TokenFrame.selectedID)
-  return info ~= nil and info.currencyID == currencyID
+  return seams.SelectedCurrencyIs(currencyID)
 end
 
 local function PopupOpenFor(currencyID)
   return TokenFramePopup ~= nil and TokenFramePopup:IsShown() and SelectedCurrencyIs(currencyID)
 end
 
+-- Blizzard's transfer menu is open for the currency
 local function TransferMenuOpenFor(currencyID)
-  return CurrencyTransferMenu ~= nil and CurrencyTransferMenu:IsShown()
-    and CurrencyTransferMenu:GetCurrencyID() == currencyID
+  return seams.TransferMenuOpenFor(currencyID)
 end
 
 -- Clears the search text and the filters at once. The box's OnTextChanged
@@ -1619,21 +1671,21 @@ local function ClearSearchNow()
   if filterButton then filterButton.Menu:Hide() end
   if AnyFilterActive() then
     wipe(filters)
-    RefreshFilterUI()
+    seams.RefreshFilterUI()
     PersistFilters()
   end
-  if searchBox and searchBox:GetText() ~= "" then
-    searchBox:SetText("")
+  if seams.SearchText() ~= "" then
+    seams.PutSearchText("")
   end
   query = ""
-  ApplySearchState()
+  seams.ApplySearchState()
 end
 
 local function StashSearch()
   local stash = {
-    text = searchBox and searchBox:GetText() or "",
+    text = seams.SearchText(),
     filters = {},
-    scroll = resultsBox and resultsBox:GetScrollPercentage() or 0,
+    scroll = seams.ResultsScroll(),
   }
   for key, on in pairs(filters) do
     stash.filters[key] = on
@@ -1647,21 +1699,19 @@ end
 local function RestoreSearch()
   local stash = stashedSearch
   stashedSearch = nil
-  if not stash or not searchBox or not TokenFrame:IsVisible() then return end
+  if not stash or not searchBox or not seams.TabVisible() then return end
   wipe(filters)
   for key, on in pairs(stash.filters) do
     filters[key] = on
   end
-  RefreshFilterUI()
+  seams.RefreshFilterUI()
   PersistFilters()
   CancelPendingSearch()
-  searchBox:SetText(stash.text)   -- OnTextChanged schedules the same query; harmless
+  seams.PutSearchText(stash.text)   -- OnTextChanged schedules the same query; harmless
   query = strlower(strtrim(stash.text))
-  ApplySearchState()   -- refreshes the results and scrolls them to the top
-  if resultsBox then
-    -- Back to where the user was: the row they clicked Transfer on.
-    resultsBox:SetScrollPercentage(stash.scroll, ScrollBoxConstants.NoScrollInterpolation)
-  end
+  seams.ApplySearchState()   -- refreshes the results and scrolls them to the top
+  -- Back to where the user was: the row they clicked Transfer on.
+  seams.SetResultsScroll(stash.scroll)
   Debug.State("SEARCH", "Search restored with the transfer menu open: %s", SearchDescription())
 end
 
@@ -1683,16 +1733,18 @@ OnTransferPreClick = function(clicker)
     -- No target (the results went away under an open popup): run nothing,
     -- as the backpack clickers do. PostClick arms the macro again.
     clicker:SetAttribute("type", "")
+    Debug.Log("SEARCH", "Transfer clicked with no currency behind the popup; nothing ran")
     return
   end
-  if IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown() then
-    -- A modified click runs nothing. The modifier attributes block one
-    -- modifier at a time; two together (ctrl-shift-) would fall back to the
-    -- macro, so type is cleared here too. PostClick arms the macro again.
+  if seams.ModifiedKeyDown() then
+    -- A modified click runs nothing. The clicker's blockModified attributes
+    -- already cover every modifier combination; clearing type here as well
+    -- keeps that true whatever the attributes say. PostClick arms the
+    -- macro again.
     clicker:SetAttribute("type", "")
     return
   end
-  if InCombatLockdown() then
+  if seams.InCombat() then
     TransferHandoffInCombat(data)
     return
   end
@@ -1797,9 +1849,9 @@ local function OnTokenFrameHidden()
   stashedSearch = nil
   if not Config.Get(Config.Options.KEEP_TEXT) then
     CancelPendingSearch()
-    if searchBox and searchBox:GetText() ~= "" then
+    if seams.SearchText() ~= "" then
       -- SetText("") fires OnTextChanged, which routes through SetQuery("").
-      SearchBoxTemplate_ClearText(searchBox)
+      seams.ClearSearchText()
     elseif query ~= "" then
       SetQuery("")
     end
@@ -1826,14 +1878,21 @@ end
 -- watchClicker, over the hovered result row while the TOKENWATCHTOGGLE
 -- modifier is held (tracked with MODIFIER_STATE_CHANGED while the overlay
 -- shows). PreClick sets the currency (SetWatched, which also mirrors the
--- check in case the rebuild does not come) and marks the hand-off in flight;
--- a click that must not run the macro sets the clicker's type to "" for that
--- click, and PostClick always puts "macro" back. At the watch cap SetWatched
--- shows Blizzard's error once and nothing else happens. In combat the
--- insecure template refuses, so PreClick takes the path the hand-off
--- replaced out of combat: the mirrored check and a results refresh. Player-visible costs: the character tab
--- sound plays twice per toggle, and an open transfer menu closes (the tab's
--- OnHide closes it).
+-- check in case the rebuild does not come) and marks the hand-off in
+-- flight; a click that must not run the macro sets the clicker's type to ""
+-- for that click, and PostClick always puts "macro" back. At the watch cap
+-- SetWatched shows Blizzard's error once and nothing else happens. In
+-- combat the insecure template refuses, so PreClick takes the path the
+-- hand-off replaced out of combat: the mirrored check and a results
+-- refresh. Player-visible costs: the character tab sound plays twice per
+-- toggle, and an open transfer menu closes (the tab's OnHide closes it).
+--
+-- The popup's Unused checkbox has a third clicker on the same tab switch:
+-- marking a currency unused moves it between groups, and Blizzard's own
+-- rebuild keeps its list right without an Update() from addon code (a
+-- rebuild from addon code taints the rows for transfers). In combat,
+-- PreClick marks it and the next search clear rebuilds the list from addon
+-- code instead (ApplySearchState).
 --
 -- SECURE_BACKPACK_HANDOFF (top of the file) switches all of this off.
 -------------------------------------------------------------------------------
@@ -1841,12 +1900,14 @@ IsBackpackDetour = function()
   return macroInFlight and macroMode == "backpack"
 end
 
-local function PlayCheckSound(watched)
-  seams.PlaySound(watched and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+PlayCheckSound = function(checked)
+  seams.PlaySound(checked and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
 end
 
-local function BeginBackpackHandoff()
+-- `what` names the change for the log: "Show on Backpack" or "Unused"
+local function BeginBackpackHandoff(what)
   backpackHandoff = {
+    what = what,
     popupCurrencyID = (popup and popup:IsShown()) and selectedCurrencyID or nil,
     rebuilt = false,
     -- The tab switch hides the search box, which can cost it the keyboard
@@ -1854,7 +1915,7 @@ local function BeginBackpackHandoff()
   }
   macroMode = "backpack"
   macroInFlight = true
-  Debug.State("SEARCH", "Show on Backpack: rebuilding Blizzard's list through the tab switch")
+  Debug.State("SEARCH", "%s: rebuilding Blizzard's list through the tab switch", what)
 end
 
 -- Runs from both clickers' PostClick, after the macro
@@ -1862,7 +1923,9 @@ local function FinishBackpackHandoff()
   local handoff = backpackHandoff
   if not (IsBackpackDetour() and handoff) then return end
   if not handoff.rebuilt then
-    Debug.Warn("SEARCH", "Show on Backpack: the tab switch did not rebuild Blizzard's list; its row keeps the mirrored check until the next rebuild")
+    Debug.Warn("SEARCH", "%s: the tab switch did not rebuild Blizzard's list; %s", handoff.what or "Show on Backpack",
+      handoff.what == "Unused" and "the next search clear rebuilds it"
+        or "its row keeps the mirrored check until the next rebuild")
   end
   seams.Refresh()
   -- Put the popup back for the currency it showed, if the refresh closed it
@@ -1891,7 +1954,7 @@ end
 -- The popup's checkbox
 OnBackpackPreClick = function(clicker)
   local data = FindResult(selectedCurrencyID)
-  if not data or not popup or IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown() then
+  if not data or not popup or seams.ModifiedKeyDown() then
     clicker:SetAttribute("type", "")   -- nothing to toggle, or a modified click
     return
   end
@@ -1912,10 +1975,40 @@ OnBackpackPreClick = function(clicker)
   end
   checkbox:SetChecked(watched)
   PlayCheckSound(watched)
-  BeginBackpackHandoff()
+  BeginBackpackHandoff("Show on Backpack")
 end
 
 OnBackpackPostClick = function(clicker)
+  clicker:SetAttribute("type", "macro")
+  FinishBackpackHandoff()
+end
+
+-- The popup's Unused checkbox. SetUnused leaves Blizzard's list marked
+-- stale; the tab switch's rebuild clears the mark (OnTokenFrameUpdated),
+-- and without one the next search clear rebuilds the list (ApplySearchState).
+OnInactivePreClick = function(clicker)
+  local data = FindResult(selectedCurrencyID)
+  if not data or not popup or seams.ModifiedKeyDown() then
+    clicker:SetAttribute("type", "")   -- nothing to change, or a modified click
+    return
+  end
+  local checkbox = popup.InactiveCheckbox
+  local unused = not checkbox:GetChecked()
+  if not SetUnused(data, unused) then
+    clicker:SetAttribute("type", "")   -- not in the list: nothing changed
+    return
+  end
+  checkbox:SetChecked(unused)
+  PlayCheckSound(unused)
+  if seams.InCombat() then
+    clicker:SetAttribute("type", "")   -- the template refuses in combat anyway
+    seams.Refresh()
+    return
+  end
+  BeginBackpackHandoff("Unused")
+end
+
+OnInactivePostClick = function(clicker)
   clicker:SetAttribute("type", "macro")
   FinishBackpackHandoff()
 end
@@ -1943,7 +2036,7 @@ OnWatchPreClick = function(clicker)
     clicker:SetAttribute("type", "")
     return
   end
-  BeginBackpackHandoff()
+  BeginBackpackHandoff("Show on Backpack")
 end
 
 OnWatchPostClick = function(clicker)
@@ -2119,6 +2212,14 @@ local function ApplyPendingSearch(tries)
   seams.After(APPLY_RETRY, function() ApplyPendingSearch(tries) end)
 end
 
+-- TokenFrame's OnShow (our hook), first: the focus-on-open option, never
+-- during a hand-off's tab detour (transfer or backpack)
+local function FocusOnOpen()
+  if not macroInFlight and Config.Get(Config.Options.FOCUS_ON_OPEN) then
+    seams.FocusSearchBox()
+  end
+end
+
 -- TokenFrame's OnShow (our hook): with a /ccs text waiting, the prompt goes
 -- (its tab click would now close the window) and the text follows a frame
 -- later, outside the click that showed the tab
@@ -2245,12 +2346,13 @@ local function Setup()
   hooksecurefunc(TokenFrame, "Update", function() Search.OnTokenFrameUpdated() end)
   TokenFrame:HookScript("OnHide", OnTokenFrameHidden)
   TokenFrame:HookScript("OnShow", function()
-    -- Not during a hand-off's tab detour (transfer or backpack).
-    if not macroInFlight and Config.Get(Config.Options.FOCUS_ON_OPEN) then
-      searchBox:SetFocus()
-    end
+    FocusOnOpen()
     OnTokenFrameShown()
   end)
+  -- The header collapse state from before a Transfer click is put back when
+  -- the tab hides; a /reload or logout with the tab still open would drop
+  -- that record, so it is put back then too
+  EventUtil.RegisterOnceFrameEventAndCallback("PLAYER_LOGOUT", RestoreCollapseState)
 
   CobysCurrencySearcher.EventBus:Register(Search, {
     CobysCurrencySearcher.Events.ConfigChanged, CobysCurrencySearcher.Events.FavoritesChanged,
@@ -2299,8 +2401,8 @@ function Search:ReceiveEvent(eventName, optionName)
     -- Favorites-filtered list.
     local all = optionName == nil
     if all then RefreshBlizzardStars() end
-    if (all or filters.favorites) and IsSearchActive() and TokenFrame:IsShown() then
-      Refresh()
+    if (all or filters.favorites) and IsSearchActive() and seams.TabIsCurrent() then
+      seams.Refresh()
     end
     return
   end
@@ -2314,7 +2416,7 @@ function Search:ReceiveEvent(eventName, optionName)
     end
   end
   if optionName == nil or optionName == Config.Options.SEARCH_DELAY then
-    if searchBox then searchBox:SetSearchDelay(Config.Get(Config.Options.SEARCH_DELAY)) end
+    seams.SetSearchDelay(Config.Get(Config.Options.SEARCH_DELAY))
   end
   local starOption = optionName == Config.Options.STAR_MODE or optionName == Config.Options.STAR_KEEP_FAVORITES
   if optionName == nil or starOption then
@@ -2324,8 +2426,8 @@ function Search:ReceiveEvent(eventName, optionName)
   -- Re-filter when an option that shapes the results flips during a search.
   if (optionName == nil or optionName == Config.Options.MATCH_DESCRIPTIONS
       or optionName == Config.Options.FLAT_RESULTS or starOption)
-      and IsSearchActive() and TokenFrame:IsShown() then
-    Refresh()
+      and IsSearchActive() and seams.TabIsCurrent() then
+    seams.Refresh()
   end
 end
 
@@ -2416,9 +2518,10 @@ end
 -- player's own search. Fields: filters, collapsed, query, descriptions,
 -- lastResults, selectedCurrencyID, popup (the live popup unless given),
 -- watchedOverrides, macroInFlight, macroMode, macroTarget, backpackHandoff,
--- stashedSearch, restoreCollapsedKeys, blizzardListStale (so a handler
--- under test never drops the live stash or a pending rebuild of a stale
--- list), pendingSearch, promptAfterCombat, promptClicking and promptClicked
+-- stashedSearch, restoreCollapsedKeys, lastCollapsedKeys, blizzardListStale
+-- (so a handler under test never drops the live stash, the collapse record
+-- or a pending rebuild of a stale list), hoveredRow (the hover-only star
+-- mode), pendingSearch, promptAfterCombat, promptClicking and promptClicked
 -- (/ccs's waiting text and the prompt's click).
 -------------------------------------------------------------------------------
 local function WithState(state, fn)
@@ -2429,7 +2532,8 @@ local function WithState(state, fn)
     watchedOverrides = watchedOverrides, macroInFlight = macroInFlight,
     macroMode = macroMode, macroTarget = macroTarget, backpackHandoff = backpackHandoff,
     stashedSearch = stashedSearch, restoreCollapsedKeys = restoreCollapsedKeys,
-    blizzardListStale = blizzardListStale,
+    lastCollapsedKeys = lastCollapsedKeys, blizzardListStale = blizzardListStale,
+    hoveredRow = hoveredRow,
     pendingSearch = pendingSearch, promptAfterCombat = promptAfterCombat,
     promptClicking = promptClicking, promptClicked = promptClicked,
   }
@@ -2451,7 +2555,9 @@ local function WithState(state, fn)
   backpackHandoff = Pick("backpackHandoff", nil)
   stashedSearch = Pick("stashedSearch", nil)
   restoreCollapsedKeys = Pick("restoreCollapsedKeys", nil)
+  lastCollapsedKeys = Pick("lastCollapsedKeys", nil)
   blizzardListStale = Pick("blizzardListStale", false)
+  hoveredRow = Pick("hoveredRow", nil)
   pendingSearch = Pick("pendingSearch", nil)
   promptAfterCombat = Pick("promptAfterCombat", false)
   promptClicking = Pick("promptClicking", false)
@@ -2473,7 +2579,9 @@ local function WithState(state, fn)
   backpackHandoff = saved.backpackHandoff
   stashedSearch = saved.stashedSearch
   restoreCollapsedKeys = saved.restoreCollapsedKeys
+  lastCollapsedKeys = saved.lastCollapsedKeys
   blizzardListStale = saved.blizzardListStale
+  hoveredRow = saved.hoveredRow
   pendingSearch = saved.pendingSearch
   promptAfterCombat = saved.promptAfterCombat
   promptClicking = saved.promptClicking
@@ -2579,6 +2687,8 @@ Search._test = {
   OnBackpackPostClick = OnBackpackPostClick,
   OnWatchPreClick = OnWatchPreClick,
   OnWatchPostClick = OnWatchPostClick,
+  OnInactivePreClick = OnInactivePreClick,
+  OnInactivePostClick = OnInactivePostClick,
   OnTransferPreClick = OnTransferPreClick,
   OnTransferPostClick = OnTransferPostClick,
   OnTokenFrameUpdated = Search.OnTokenFrameUpdated,
@@ -2586,6 +2696,10 @@ Search._test = {
   OnPopupShown = OnPopupShown,
   OnPopupHidden = OnPopupHidden,
   OnTokenFrameShown = OnTokenFrameShown,
+  FocusOnOpen = FocusOnOpen,
+  StarShown = StarShown,
+  OnRowEnter = OnRowEnter,
+  RestoreCollapseState = RestoreCollapseState,
   OnCombatEndedForPrompt = OnCombatEndedForPrompt,
   OnPromptPreClick = OnPromptPreClick,
   OnPromptPostClick = OnPromptPostClick,
@@ -2608,11 +2722,16 @@ Search._test = {
   GetState = function()
     return {
       query = query,
+      filters = filters,
       selectedCurrencyID = selectedCurrencyID,
       watchedOverrides = watchedOverrides,
       macroInFlight = macroInFlight,
       macroMode = macroMode,
       backpackHandoff = backpackHandoff,
+      stashedSearch = stashedSearch,
+      restoreCollapsedKeys = restoreCollapsedKeys,
+      lastCollapsedKeys = lastCollapsedKeys,
+      blizzardListStale = blizzardListStale,
       pendingSearch = pendingSearch,
       promptAfterCombat = promptAfterCombat,
       promptClicked = promptClicked,

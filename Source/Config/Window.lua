@@ -16,9 +16,7 @@
 -- creates frames in combat (the tile previews draw only textures and font
 -- strings on frames the kit made at build); the controls are painted from
 -- config on every show, a ConfigChanged event repaints an open window, and
--- so does FavoritesChanged (the count and the Clear all button). The addon
--- is also listed under Options > AddOns with a button that opens this
--- window (CobySuite.UI.RegisterSettingsCategory).
+-- so does FavoritesChanged (the count and the Clear all button).
 -- saved_filters has no control, so Defaults (which stages only the settings
 -- the window shows) never touches it.
 -------------------------------------------------------------------------------
@@ -176,7 +174,7 @@ end
 
 local function CountText()
   local n = FavoriteCount()
-  if n == 0 then return "No favorites yet. Click the star at the start of any currency row." end
+  if n == 0 then return "No favorites yet. Click the star at the start of a currency row; the tiles above set where stars show." end
   return ("You have %d favorite%s, shared by all your characters."):format(n, n == 1 and "" or "s")
 end
 
@@ -370,20 +368,3 @@ end
 function Config.OpenSettings()
   window:Open()
 end
-
--------------------------------------------------------------------------------
--- Options > AddOns entry (registered once this addon has finished loading)
--------------------------------------------------------------------------------
-EventUtil.ContinueOnAddOnLoaded("CobysCurrencySearcher", function()
-  UI.RegisterSettingsCategory({
-    name        = "Coby's Currency Searcher",
-    brandColor  = CobysCurrencySearcher.BRAND_COLOR,
-    version     = CobysCurrencySearcher.VERSION,
-    description = {
-      "Adds a search box to the Currency tab. Finds currencies inside collapsed headers and filters the list without gaps.",
-      "The settings live in the addon's own settings window.",
-    },
-    slash       = "/ccs settings",
-    onOpen      = Config.OpenSettings,
-  })
-end)

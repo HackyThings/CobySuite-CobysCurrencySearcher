@@ -4,6 +4,22 @@ All notable changes to Coby's Currency Searcher are documented here. Format foll
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-10-25
+
+### Fixed
+
+- **Unused from a search no longer risks blocking transfers.** Ticking Unused in a result's popup now lets the game refresh its own list, as Show on Backpack does, so a warband transfer afterwards works as usual. In combat the old way stays: the list refreshes when you clear the search, and a transfer after that may need a `/reload` first.
+- Several smaller bug fixes.
+
+### Changed
+
+- **Your other addons** (`/ccs addons`) now lists Coby's Coinrot, sorted A to Z, with new pictures of each addon.
+- Many smaller wording improvements, among them what a Transfer does to your headers (the other groups stay collapsed until you close the tab).
+
+### Removed
+
+- Coby's Currency Searcher no longer has a page under the game's Options > AddOns. Open its settings with `/ccs settings`, the gear beside the funnel, or the minimap's addon list.
+
 ## [1.0.8] - 2026-10-13
 
 ### Changed
@@ -140,7 +156,8 @@ Initial release of Coby's Currency Searcher.
 - "Match descriptions too" option to search description text as well as names.
 - `/ccs <text>` searches the Currency tab for the text, or arms the search until you open the tab; `/ccs settings`, `/ccs debug`, `/ccs version`, `/ccs help`.
 
-[Unreleased]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/compare/v1.0.8...HEAD
+[Unreleased]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/compare/v1.0.9...HEAD
+[1.0.9]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.9
 [1.0.8]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.8
 [1.0.7]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.7
 [1.0.6]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.6
