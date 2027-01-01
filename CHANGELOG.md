@@ -4,6 +4,12 @@ All notable changes to Coby's Currency Searcher are documented here. Format foll
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-31
+
+### Changed
+
+- Updated for World of Warcraft patch 12.1.7.
+
 ## [1.0.9] - 2026-10-25
 
 ### Fixed
@@ -156,7 +162,8 @@ Initial release of Coby's Currency Searcher.
 - "Match descriptions too" option to search description text as well as names.
 - `/ccs <text>` searches the Currency tab for the text, or arms the search until you open the tab; `/ccs settings`, `/ccs debug`, `/ccs version`, `/ccs help`.
 
-[Unreleased]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/compare/v1.0.9...HEAD
+[Unreleased]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/compare/v1.0.10...HEAD
+[1.0.10]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.10
 [1.0.9]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.9
 [1.0.8]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.8
 [1.0.7]: https://github.com/HackyThings/CobySuite-CobysCurrencySearcher/releases/tag/v1.0.7
